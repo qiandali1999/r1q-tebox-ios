@@ -1,0 +1,3 @@
+# One IPv4 address per line. The first is the R1Q, the second is the management computer.
+BOX_IP=192.168.1.50
+CLIENT_IP=192.168.1.20

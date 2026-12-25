@@ -1,0 +1,14 @@
+server:
+  address: "127.0.0.1:18089"
+  dumpRouterMap: false
+  accessLogEnabled: false
+tebox:
+  address: "127.0.0.1:50051"
+  control_addr: "127.0.0.1:9905"
+selfupdate:
+  enabled: false
+terminal:
+  enabled: false
+screenshot:
+  enabled: true
+  timeout: "10s"
