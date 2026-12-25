@@ -39,16 +39,25 @@ docker ps -a --filter name=r1q-ios
 
 ## 3. 从管理电脑传入项目
 
-在有仓库读取权限的电脑上执行。也可从 GitHub 下载源码 ZIP，解压后进入包含 `ios.sh` 的目录。以下传输由 SSH 登录用户完成，解包由 root 完成。先在盒子检查 `df -h /home/user`，这里仅放小型源码包。
+从 [v1.1.0 发行页](https://github.com/qiandali1999/r1q-tebox-ios/releases/tag/v1.1.0) 下载附件 `r1q-project.tar.gz`，对照发行说明里的 SHA-256。附件带有 Linux ARM64 程序。先在盒子检查 `df -h /home/user`，再从管理电脑执行。
 
 ```bash
-git clone https://github.com/qiandali1999/r1q-tebox-ios.git
-cd r1q-tebox-ios
-git archive --format=tar.gz -o ../r1q-project.tar.gz HEAD
-scp -O ../r1q-project.tar.gz user@192.168.1.50:/home/user/
+shasum -a 256 r1q-project.tar.gz
+scp -O r1q-project.tar.gz user@192.168.1.50:/home/user/
 ```
 
-用源码 ZIP 的读者可在解压目录执行 `tar -czf ../r1q-project.tar.gz *.sh *.py runtime.txt network.conf.example client/manifest slim`，然后执行同一条 scp。这里的 `-O` 兼容只提供传统 SCP 的盒子。
+### 可选的源码构建
+
+使用 Git 或 GitHub 自动生成的源码压缩包时，需要 Go 1.23 或更高版本。源码 ZIP 解压后直接从构建命令开始。`-O` 兼容只提供传统 SCP 的盒子。
+
+```bash
+git clone --branch v1.1.0 https://github.com/qiandali1999/r1q-tebox-ios.git
+cd r1q-tebox-ios
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go -C bridge build -trimpath -ldflags='-s -w' -o r1q-bridge .
+test -x bridge/r1q-bridge
+COPYFILE_DISABLE=1 tar -czf ../r1q-project.tar.gz *.sh *.py runtime.txt network.conf.example client/manifest slim bridge
+scp -O ../r1q-project.tar.gz user@192.168.1.50:/home/user/
+```
 
 回到盒子 **root** 终端，执行以下命令创建独立目录。若创建失败，请核对已有目录再继续。
 
@@ -58,7 +67,7 @@ mkdir -m 700 /mmc/tebox/r1q-ios
 cd /mmc/tebox/r1q-ios
 tar -xzf /home/user/r1q-project.tar.gz
 chown -R root:root /mmc/tebox/r1q-ios
-chmod 755 ios.sh setup.sh tebox.sh slim/build.sh
+chmod 755 ios.sh setup.sh tebox.sh slim/build.sh bridge/r1q-bridge
 mkdir -p gpu
 cp network.conf.example network.conf
 vi network.conf
@@ -70,6 +79,8 @@ vi network.conf
 BOX_IP=192.168.1.50
 CLIENT_IP=192.168.1.20
 ```
+
+如要使用客户端的上传按钮，请按[端口检查步骤](client.md)核实 30001 端口，启动前在项目目录创建 `client-upload.enabled`。
 
 若 ROM 已在盒子上，以 root 执行 `cp /实际路径/idroid-ios27.2.1-tebox.zip ios.zip`。若 ROM 在电脑上，先由盒子 root 创建临时收件目录，使用独立路径，避免写满系统分区。
 

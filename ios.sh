@@ -40,6 +40,7 @@ case "${1:-status}" in
   start)
     load_network network.conf
     test -x client/tobox_player
+    test -x bridge/r1q-bridge
     if docker container inspect "$name" >/dev/null 2>&1; then
       [ "$(docker inspect -f '{{index .Config.Labels "r1q.workspace"}}' "$name")" = "$work" ]
       if [ "$(docker inspect -f '{{.State.Running}}' "$name")" != true ]; then

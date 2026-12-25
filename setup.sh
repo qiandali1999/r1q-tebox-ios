@@ -28,6 +28,10 @@ sdk=/home/user/tobox_player/tobox_player
 echo "fbb4d2c111fdd631fbfa7b41f06ebcc422d28f1ae6dfdea1e3ea482287334b4f  $sdk" | sha256sum -c -
 echo '3501ba550f3e6f1fda8d2a703f3820259bf433c900b085844ac625fb1e3f7aa6  gpu/g610.so' | sha256sum -c -
 test -s client/manifest/config/config.yaml
+if [[ ! -x bridge/r1q-bridge ]]; then
+    echo "Build the linux/arm64 bridge or extract the release package first." >&2
+    exit 1
+fi
 mkdir -p client/tmp
 chmod 755 client client/manifest client/manifest/config
 chmod 644 client/manifest/config/config.yaml

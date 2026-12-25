@@ -29,43 +29,18 @@ async def relay(reader, writer):
         if writer.get_extra_info("peername")[0] != allowed_mac:
             return
         port = writer.get_extra_info("sockname")[1]
-        header = b""
-        if port == 18089:
-            header = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 6)
-            lines = header.split(b"\r\n")
-            method, url, _ = lines[0].split()
-            path = url.partition(b"?")[0]
-            allowed = {b"/info", b"/health", b"/android", b"/ws/events",
-                       b"/android/r1q-ios/screenshot"}
-            if method != b"GET" or path not in allowed:
-                writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
-                await writer.drain()
-                return
-            header = b"GET " + url + b" HTTP/1.1\r\nHost: localhost\r\n"
-            if path == b"/ws/events":
-                keys = [line for line in lines if line.lower().startswith(b"sec-websocket-key:")]
-                if len(keys) != 1:
-                    return
-                header += b"Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
-                header += keys[0] + b"\r\n\r\n"
-            else:
-                header += b"Connection: close\r\n\r\n"
-        server, upstream = await asyncio.wait_for(asyncio.open_connection("127.0.0.1", port), 4)
-        if header:
-            upstream.write(header)
-            await upstream.drain()
-            if path == b"/ws/events":
-                response = await asyncio.wait_for(server.readuntil(b"\r\n\r\n"), 6)
-                if not response.startswith(b"HTTP/1.1 101 "):
-                    return
-                writer.write(response)
-                await writer.drain()
-            else:
-                await pump(server, writer)
-                return
+        # Management traffic goes through the local iOS adapter. It dispatches
+        # list/events to SDK 19, newer device controls to SDK 27.
+        upstream_port = {18089: 18090, 30001: 18091}.get(port, port)
+        server, upstream = await asyncio.wait_for(
+            asyncio.open_connection("127.0.0.1", upstream_port), 4
+        )
         tasks = [asyncio.create_task(pump(reader, upstream)),
                  asyncio.create_task(pump(server, writer))]
-        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        if port in (18089, 30001) and tasks[0] in done and not tasks[1].done():
+            upstream.write_eof()
+            await asyncio.wait_for(tasks[1], timeout=180)
     except (OSError, ValueError, asyncio.IncompleteReadError, asyncio.LimitOverrunError):
         pass
     finally:
@@ -127,6 +102,11 @@ if __name__ == "__main__":
     _, pid, address, allowed_mac = sys.argv
     # The sockets stay on the host. Outbound connections use the guest namespace.
     listeners = [socket.create_server((address, port)) for port in (18089, 9901, 9904)]
+    if os.path.isfile("client-upload.enabled"):
+        try:
+            listeners.append(socket.create_server((address, 30001)))
+        except OSError as exc:
+            print(f"Client upload unavailable on 30001: {exc}", file=sys.stderr)
     local = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     local.bind((address, 9905))
     local.setblocking(False)

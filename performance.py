@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Apply the R1Q V3 scheduling profile inside the iDroid container."""
+import fcntl
 import os
 import time
 from pathlib import Path
@@ -42,21 +43,33 @@ def tune():
 if __name__ == "__main__":
     if not set(range(8)).issubset(os.sched_getaffinity(0)):
         raise SystemExit("Expected R1Q CPU cores 0-7")
-    deadline = time.monotonic() + 1200
-    while time.monotonic() < deadline:
-        if READY.exists():
-            found, changed = tune()
-            if found == set(FOREGROUND):
-                print("Applied R1Q scheduling profile, updated threads:", changed, flush=True)
-                break
-        time.sleep(5)
-    else:
-        raise SystemExit("Timed out waiting for the iOS desktop")
-
-    # SpringBoard, widgets and the encoder create more workers after login.
-    for delay in (30, 90, 120):
-        time.sleep(delay)
-        if not READY.exists():
-            break
-        _, changed = tune()
-        print("Follow-up scheduling pass, updated threads:", changed, flush=True)
+    # A client power cycle replaces the guest, while its Docker container stays up.
+    with open("/tmp/r1q-performance.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(0)
+        generation = None
+        while True:
+            try:
+                marker = READY.stat()
+            except FileNotFoundError:
+                generation = None
+                time.sleep(5)
+                continue
+            current = (marker.st_ino, marker.st_mtime_ns)
+            if current != generation:
+                generation = current
+                started = time.monotonic()
+                passes = iter((30, 120, 240))
+                due = 0
+            elapsed = time.monotonic() - started
+            if due is not None and elapsed >= due:
+                found, changed = tune()
+                if found == set(FOREGROUND):
+                    print("Applied R1Q scheduling profile, updated threads:", changed, flush=True)
+                    due = next(passes, None)
+                elif elapsed > 1200:
+                    print("Incomplete desktop, retrying in 60 seconds", flush=True)
+                    due = elapsed + 60
+            time.sleep(5)

@@ -6,13 +6,16 @@
 
 宿主机原有的 `127.0.0.1:50051` 已被 host_agent 占用。原机 SDK 访问该地址时出现 `error reading server preface: connection reset by peer`。项目将 iDroid 放进独立的 Docker 网络命名空间，镜像内的 SDK 27 通过本命名空间的回环地址连接 iDroid。
 
-为适配桌面客户端，脚本从原机复制 SDK 19，在 `client` 目录内 chroot，以 UID/GID 65534 运行。Python 转发服务先在宿主机绑定指定地址，再进入容器的网络命名空间建立上游连接。管理入口只放行受支持的 GET 请求。网页投屏进程单独以 UID/GID 65534 运行。
+为适配桌面客户端，脚本从原机复制 SDK 19，在 `client` 目录内 chroot，以 UID/GID 65534 运行。Python 转发服务先在宿主机绑定指定地址，再进入容器的网络命名空间建立上游连接。管理入口通过容器内的 Go 程序分发允许的读写请求。网页投屏进程单独以 UID/GID 65534 运行。
 
 ```mermaid
 flowchart LR
   Desktop[魔云腾客户端] -->|TCP 8088| Redirect[盒子按源地址转发]
   Redirect -->|TCP 18089| Proxy[TeBox 转发]
-  Proxy --> SDK19[原机 SDK 19 副本]
+  Proxy -->|18090 管理 / 18091 上传| Bridge[单实例适配程序]
+  Bridge --> SDK27
+  Bridge --> Files[iOS 下载目录与安装器]
+  Bridge --> SDK19[原机 SDK 19 副本]
   SDK19 -->|容器内 50051| Runtime[iDroid]
   Desktop -->|TCP 9901 和 9904 / UDP 9905| Proxy
   Proxy -->|视频 音频 触摸| Runtime
@@ -24,13 +27,14 @@ flowchart LR
 
 | 端口 | 使用者与作用 |
 | --- | --- |
-| TCP 8088 → 18089 | 仅指定管理电脑访问指定盒子时重定向。允许 `/health`、`/info`、`/android`、`/ws/events` 和 `/android/r1q-ios/screenshot` |
+| TCP 8088 → 18089 | 仅指定管理电脑访问指定盒子时重定向。提供实例、预览、管理、事件和文件接口 |
+| TCP 30001 → 容器回环 18091 | 可选，魔云腾 AI 4.1.4 的批量上传按钮使用 `POST /upload` |
 | TCP 9901、9904 | 客户端视频和音频连接，音频播放效果待验证 |
 | UDP 9905 | 客户端触控 |
 | TCP 19902 → 9902 | 网页投屏、手势和主页键。入口仅接受 `/` 和 `/ws` |
 | 127.0.0.1 端口 18088、19901、19905 | 宿主机到容器的本地 TCP 映射 |
 
-创建、删除、文件上传、ROM 管理和重启等客户端动作目前由盒子命令行或厂商工具完成。
+SDK 27 在这台机器上能读到实例数，但列表为空。SDK 19 提供实例列表、事件和管理操作。SDK 27 处理网络与显示配置。文件传输直接在容器里处理，避免给容器挂载 Docker 管理接口。各项测试结果见[客户端指南](client.md)。
 
 ## GPU 与调度
 
@@ -45,7 +49,7 @@ flowchart LR
 
 容器资源上限为 8 核、12 GiB 内存，含交换空间的上限为 16 GiB。客户端展示的客户机为 4 核、8192 MB 内存、16384 MB 数据盘。显示刷新率设为 30 Hz，实测输出 576 × 1264，使用 x264 软件编码。
 
-[performance.py](../performance.py) 等待桌面就绪，将 SpringBoard、backboardd 和视频编码进程的普通调度线程优先放到 CPU 4–7，把小组件及部分后台任务放到 CPU 0–3。首次应用后约 30、120、240 秒复查新线程。测试时手动打开减弱动态效果，并移除了若干桌面组件。
+[performance.py](../performance.py) 等待桌面就绪，将 SpringBoard、backboardd 和视频编码进程的普通调度线程优先放到 CPU 4–7，把小组件及部分后台任务放到 CPU 0–3。首次应用后约 30、120、240 秒复查新线程。监视进程通过文件锁保持单份运行，桌面就绪标记变化后重新调度。测试时手动打开减弱动态效果，并移除了若干桌面组件。
 
 ## 用时和视频帧率
 

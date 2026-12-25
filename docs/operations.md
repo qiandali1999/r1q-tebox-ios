@@ -13,6 +13,8 @@
 | `./tebox.sh start` | 重建客户端转发和本机 NAT 规则，已打开的播放器需要重新连接 |
 | `./tebox.sh stop` | 关闭客户端接入，让指定电脑的 8088 请求恢复走原服务 |
 
+客户端开关机操作作用于容器内的 iOS 实例。`./ios.sh stop` 会停止整个容器和管理入口。客户端重置、删除产生的备份按[客户端恢复流程](client.md)处理。
+
 盒子重新上电后手动执行 `./ios.sh start`。启动脚本对已经运行的实例会重新启动转发进程。避免同时运行多个启停命令。
 
 ## 修改管理电脑或盒子 IP
@@ -57,7 +59,7 @@ docker inspect -f '{{.State.Running}}' r1q-ios
 ### 从旧版单机脚本迁移
 
 1. 在当前工作目录用**旧脚本**执行 `./ios.sh stop`，核实 Docker 已停机。为上述数据和旧脚本做备份。旧版盒子中已有 `original-24B156` 时也请保留。
-2. 参照[首次部署](install.md)把新源码包传到 `/home/user/r1q-project.tar.gz`。在当前目录执行 `tar -xzf /home/user/r1q-project.tar.gz`。仅使用本仓库的源码归档。
+2. 参照[首次部署](install.md)把包含 `bridge/r1q-bridge` 的发行包传到 `/home/user/r1q-project.tar.gz`。在当前目录执行 `tar -xzf /home/user/r1q-project.tar.gz`。如需开启上传按钮，按[端口检查步骤](client.md)配置。
 3. 用 `cp -n network.conf.example network.conf` 创建缺失的配置，填写设备和电脑地址。检查 `gpu/g610.so`、厂商 SDK 和 `runtime.txt`，运行 `./setup.sh`。
 4. 已有 `base/` 时运行 `python3 prepare.py --check`，然后 `./ios.sh start` 和 `./ios.sh status`。运行中的 Docker 参数来自首次创建容器时的配置，单纯更新脚本不会刷新旧容器的资源参数。
 5. 本项目的精简构建结果与旧实验目录可能同名。若要重新构建，请先核查 `slim-build/`，仅在原版实例上执行构建。
@@ -68,7 +70,8 @@ docker inspect -f '{{.State.Running}}' r1q-ios
 cd /mmc/tebox/r1q-ios
 docker logs --tail 40 r1q-ios
 curl -fsS http://127.0.0.1:18088/info
-curl -fsS http://127.0.0.1:18088/android
+./tebox.sh status
+docker exec r1q-ios tail -n 20 /tmp/r1q-bridge.log
 docker exec r1q-ios /opt/idroid/bin/adb shell getprop sys.boot_completed
 tail -n 20 viewer.log tebox.log performance.log
 tail -n 20 instance/logs/gpu-host.log instance/logs/tebox-bridge.log
